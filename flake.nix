@@ -1,5 +1,5 @@
 {
-  description = "ricebuddy — a bubblewrap + Nix sandbox for running an OpenCode agent scoped to one NixOS configuration repository";
+  description = "ricebuddy -- a bubblewrap sandbox that scopes an OpenCode agent to one repository";
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
 
@@ -10,81 +10,30 @@
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (pkgs) lib;
 
-      # OpenCode v2, pinned prebuilt. Same approach and same pin as sunflake's
-      # riglets/opencode.nix: v2 is in neither nixpkgs (v1) nor the GitHub
-      # releases (v1) — it ships from the vendor CDN. The binary is Bun-compiled
-      # and its interpreter is /lib64/ld-linux-x86-64.so.2, which NixOS does not
-      # have, hence autoPatchelfHook. Bumping is the two lines below.
-      opencodeVersion = "2.0.26";
-      opencode = pkgs.stdenv.mkDerivation {
-        pname = "opencode";
-        version = opencodeVersion;
+      # A stand-in agent, for the check. It is never launched -- the check only
+      # reads the `--print` argv -- so it needs nothing but the entrypoint's
+      # name, but it does have to sit where a real agent's bin/ would.
+      stubAgent = pkgs.writeShellScriptBin "opencode" "exit 0";
 
-        src = pkgs.fetchurl {
-          url = "https://opencode.ai/files/bin/${opencodeVersion}/opencode-linux-x64-baseline.tar.gz";
-          hash = "sha256-DmgpRv6lCSmfFRXftiYapc+NHS5czcgzRwUjrLciIQY=";
-        };
-
-        sourceRoot = ".";
-        nativeBuildInputs = [
-          pkgs.autoPatchelfHook
-          pkgs.makeWrapper
-        ];
-        dontConfigure = true;
-        dontBuild = true;
-        dontStrip = true; # Bun-compiled binary, as in nixpkgs' own opencode
-
-        installPhase = ''
-          runHook preInstall
-          install -Dm755 opencode $out/bin/opencode
-          wrapProgram $out/bin/opencode \
-            --prefix PATH : ${lib.makeBinPath [ pkgs.ripgrep ]} \
-            --set OPENCODE_DISABLE_AUTOUPDATE true
-          runHook postInstall
-        '';
-
-        meta = {
-          description = "OpenCode v2 (prebuilt binary, wrapped)";
-          homepage = "https://github.com/anomalyco/opencode";
-          license = lib.licenses.mit;
-          sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
-          mainProgram = "opencode";
-          platforms = [ "x86_64-linux" ];
-        };
-      };
-
-      # Everything the agent runs, in one read-only closure that start-agent.sh
-      # binds into the sandbox. Replaces upstream's `nix develop` dev shell: no
-      # per-launch dev-shell build, and no ptmx/script(1) dance, because nothing
-      # allocates a pty inside the namespace.
-      #
-      # `nix` is here so the agent can validate the tree it is editing. Builds go
-      # through the host Nix daemon (the sandbox user is not a trusted Nix user),
-      # which is what makes /nix/store safe to bind read-only — see start-agent.sh.
-      agentEnv = pkgs.buildEnv {
-        name = "ricebuddy-env";
-        paths = with pkgs; [
-          opencode
-          uv # `uvx mcp-nixos`
-          git
-          nix
-          nixos-rebuild-ng
-          ripgrep
-          fd
-          jq
-          curl
-          cacert
-          coreutils
-          ncurses # clear / reset
-          bashInteractive
-        ];
-        pathsToLink = [ "/bin" ];
+      launcher = self.lib.mkRicebuddy {
+        inherit pkgs;
+        agent = stubAgent;
       };
     in
     {
-      packages.${system} = {
-        inherit agentEnv;
-        default = agentEnv;
+      # The host-agnostic pieces, for other flakes to consume:
+      #   inputs.ricebuddy.lib.mkRicebuddy { pkgs = ...; agent = ...; }
+      lib = {
+        mkRicebuddy = import ./lib/mkRicebuddy.nix { inherit lib; };
+        mkRicebuddyCheck = import ./lib/mkRicebuddyCheck.nix { inherit lib; };
+      };
+
+      # The sandbox is exercised, not the agent: an embedder supplies a real
+      # agent; this only pins the argv the launcher hands it.
+      checks.${system}.default = self.lib.mkRicebuddyCheck {
+        inherit pkgs;
+        launcher = launcher;
+        agentPath = stubAgent;
       };
 
       formatter.${system} = pkgs.nixfmt-tree;

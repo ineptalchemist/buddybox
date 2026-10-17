@@ -1,19 +1,25 @@
 # ricebuddy
 
-A repeatable launch configuration for an OpenCode agent that works on a NixOS
-desktop configuration — inside a [bubblewrap](https://github.com/containers/bubblewrap)
-+ Nix sandbox, scoped to one repository.
+A [bubblewrap](https://github.com/containers/bubblewrap) + Nix sandbox that scopes
+an OpenCode agent to one repository: the agent gets that tree read-write, and
+almost nothing else. It cannot see the host `$HOME`, the SSH keys or the keyring,
+and its shell cannot `sudo`. It works on a desktop, so it *can* see the
+compositor.
 
 Adapted from [grigio/sandbox-bwrap-nix](https://github.com/grigio/sandbox-bwrap-nix)
-(MIT), with four changes that matter for a NixOS target (see *Differences* below).
+(MIT), with changes that matter for a NixOS target (see *Differences* below).
+
+This repository is a **library**. It exports one builder, `lib.mkRicebuddy`, which
+returns the launcher; the agent that launcher starts is whatever the caller
+supplies. A flake — a NixOS configuration, say — adds this repo as an input,
+calls the builder with its own agent, and gets a `ricebuddy` command with every
+store path baked in, so a launch evaluates nothing and builds nothing.
 
 ## What it is for
 
 Managing a NixOS machine's desktop settings, ricing and packages means editing a
 configuration tree and iterating on it. This gives the agent that tree — and
-almost nothing else. It cannot see your `$HOME`, your SSH keys, or your keyring,
-and its shell cannot `sudo`. It works on a desktop, so it *can* see the
-compositor.
+almost nothing else.
 
 The intended loop:
 
@@ -24,60 +30,89 @@ The intended loop:
 2. The **human** runs the one privileged command:
    `sudo nixos-rebuild switch --flake .#<host>`.
 
-Every privileged action is the human's. The sandbox enforces it rather than
-trusting the agent to remember.
+Every privileged action is the human's, and the sandbox enforces it rather than
+trusting the agent to remember: there is no `sudo`; the sandbox user is not a
+trusted Nix user; and bwrap's mounts are `nosuid` inside a user namespace, so a
+setuid binary would grant nothing even if one were reachable.
 
-## Requirements
+## Using it
 
-On the target machine:
+```nix
+# flake.nix
+inputs.ricebuddy.url = "github:ineptalchemist/ricebuddy";
 
-- NixOS (tested against the shape of `nixos-26.05`); `bubblewrap` in
-  `environment.systemPackages` or home-manager — `bwrap` must be on the host
-  PATH, because it runs *before* anything is in the sandbox.
-  NixOS allows unprivileged user namespaces by default
-  (`security.allowUserNamespaces = true`), which is what `bwrap` needs.
-- A one-time `nix build` of the agent environment (the `#agentEnv` output).
-- Optional: `opencode auth login` once, inside the sandbox — credentials live in
-  `sandbox-home/` and persist.
-
-## Usage
-
-```sh
-./start-agent.sh                 # interactive shell inside the sandbox
-./start-agent.sh opencode        # launch the agent directly
-./start-agent.sh "nix flake check"
-./start-agent.sh --print         # print the bwrap argv and exit
+# wherever you instantiate it — a flake-parts `perSystem`, say
+inputs.ricebuddy.lib.mkRicebuddy {
+  pkgs = <your nixpkgs>;
+  agent = <derivation whose bin/ holds your agent entrypoint>;
+  extraPathEntries = [ <store paths whose bin/ joins the sandbox PATH> ];
+  hostAgent = <the same agent, on the host — for the credential copy>;
+  gitIdentity = { name = "..."; email = "..."; };
+  defaultRepo = "\${HOME}/Projects/<repo>";
+}
 ```
 
-A shell alias is the intended ergonomic:
+Add the check and the argv invariants (pty bind, read-only store, both
+session-socket masks, service port, `TERM` fallback) are pinned for you:
 
-```sh
-alias ricebuddy=/path/to/ricebuddy/start-agent.sh
+```nix
+checks.ricebuddy = inputs.ricebuddy.lib.mkRicebuddyCheck {
+  inherit pkgs;
+  launcher = <the launcher above>;
+  agentPath = <the agent derivation>;
+};
 ```
 
-Overrides (all optional):
+## The builder's arguments
+
+| argument | default | meaning |
+| --- | --- | --- |
+| `pkgs` | — | the nixpkgs to take `bwrap`, `coreutils`, bash and `cacert` from |
+| `agent` | — | the agent entrypoint: a derivation whose `bin/` holds `agentCommand` |
+| `agentCommand` | `"opencode"` | that entrypoint's name on the sandbox PATH |
+| `extraPathEntries` | `[]` | further store paths whose `bin/` joins the sandbox PATH |
+| `hostAgent` | `agent` | the entrypoint on the *host*, used once to export its credentials |
+| `seedHome` | `null` | a directory copied into a fresh sandbox `$HOME` |
+| `servicePort` | `50973` | the sandbox's own OpenCode service port |
+| `gitIdentity` | `ricebuddy agent` | author/committer for the commits the agent makes |
+| `defaultRepo` | the invocation directory | the repository exposed read-write |
+| `stateDir` | `~/.local/state/ricebuddy` | where the sandbox's state lives; its `$HOME` is `home/` inside |
+| `name` | `"ricebuddy"` | the command name, and the prefix on the messages |
+
+## Run-time knobs
+
+All optional `SANDBOX_*` variables; the launcher's `--help` lists them:
 
 | variable | default | meaning |
 | --- | --- | --- |
-| `SANDBOX_REPO` | `~/projects/sunflake` | the repo exposed read-write |
+| `SANDBOX_REPO` | `defaultRepo` | the repository exposed read-write |
+| `SANDBOX_STATE_DIR` | `stateDir` | where the sandbox's state lives |
+| `SANDBOX_REFRESH_STATE` | — | `1` = re-copy the host's OpenCode credentials |
+| `SANDBOX_SERVICE_PORT` | `servicePort` | the sandbox's own OpenCode service port |
 | `SANDBOX_DISPLAY` | `1` | pass Wayland / Hyprland IPC / GPU / X11 |
 | `SANDBOX_ALLOW_SESSION_SOCKETS` | `0` | `1` = do **not** mask the D-Bus session bus and user systemd socket |
 | `SANDBOX_STORE_RW` | `0` | `1` = bind `/nix/store` read-write (upstream behaviour) |
-| `SANDBOX_AGENT_ENV` | — | skip `nix build`; use this store path |
-| `SANDBOX_SKIP_BUILD` | — | (internal) placeholder path for `--print` |
+| `SANDBOX_NO_BIND_REPO` | `0` | `1` = do not bind a repository at all |
+
+On first launch the host's OpenCode credentials are exported (`opencode auth
+export`) and imported into the sandbox (`opencode auth import`), so the sandbox
+does not need a second login. The copy is kept in the state dir; delete it, or
+set `SANDBOX_REFRESH_STATE=1`, to copy it again.
 
 ## What it mounts
 
-Read-write: the repo, and `sandbox-home/` (the agent's `$HOME`, a real host
-directory, so state persists between launches).
+Read-write: the repository, and the sandbox `$HOME` (a real host directory under
+the state dir, so state persists between launches).
 
-Read-only: `/nix/store`, plus `/bin/sh`, bash, `nix`, `resolv.conf`, hosts,
-nsswitch, the SSL bundle, fonts, `/usr/share`, `/sys`, `/dev/pts`.
+Read-only: `/nix/store`, `/bin/sh`, bash, `resolv.conf`, hosts, nsswitch, the SSL
+bundle, the machine id, fonts, `/sys`, `/dev/pts`.
 
 Private: `/tmp`, `/dev`, `/dev/shm`, `/proc`, a synthetic `/etc/passwd` and
 `/etc/group`, the environment (cleared).
 
-Not present at all: the host `$HOME`, `/etc`, `/root`, `~/.ssh`, `~/.gnupg`.
+Not present at all: the host `$HOME`, `/etc`, `/root`, `~/.ssh`, `~/.gnupg`. (The
+parent directories of the repository are created empty, so the *path* to the repo
+exists — but nothing else in the host home does.)
 
 ## What it isolates, and what it does not
 
@@ -103,11 +138,11 @@ the clipboard.
 
 ## Differences from upstream (grigio/sandbox-bwrap-nix)
 
-1. **No `nix develop`, no `script(1)`.** The toolchain is one `buildEnv` closure
-   (`#agentEnv`) bound read-only, so a launch does no evaluation and nothing
-   allocates a pty inside the namespace. Upstream runs the tools from a dev shell
-   and needs `script` on PATH to give `nix develop` a pty — which NixOS does not
-   guarantee (`/usr/bin` is nearly empty).
+1. **No `nix develop`, no `script(1)`.** The launcher is a built store path, so a
+   launch does no evaluation, and nothing allocates a pty inside the namespace to
+   run a dev shell. Upstream runs the tools from a dev shell and needs `script` on
+   PATH to give `nix develop` a pty — which NixOS does not guarantee (`/usr/bin`
+   is nearly empty).
 2. **`/nix/store` is read-only by default.** Upstream binds it read-write. With
    read-only, builds still work because the sandbox user is not a trusted Nix
    user, so they go through the host daemon. `SANDBOX_STORE_RW=1` restores
@@ -116,52 +151,38 @@ the clipboard.
 4. **A synthetic passwd/group is minimal** — the host's other accounts are not
    named to the agent.
 
+NixOS-only by choice: the merged-usr compatibility binds (`/usr/bin`, `/lib64`)
+and the `/usr/share` bind are gone. They are no-ops on NixOS, and the target is a
+NixOS configuration; `/etc/fonts` is still bound.
+
 ## Files
 
 ```
-flake.nix                 #agentEnv = the toolchain closure; opencode v2 pin
-start-agent.sh            # the launcher (the bwrap argv)
-sandbox-home/             # the agent's persistent $HOME
-  .bashrc
-  .config/nix/nix.conf               # flakes on; accept-flake-config off
-  .config/opencode/opencode.json     # mcp-nixos via `uvx mcp-nixos`
-  .config/opencode/AGENTS.md         # the sandbox's rules for the agent
+flake.nix                    inputs, and the outputs: lib, checks
+lib/mkRicebuddy.nix          the launcher builder — the bwrap argv
+lib/mkRicebuddyCheck.nix     pins the load-bearing parts of that argv
 ```
-
-`opencode` is the same v2 prebuilt pin as sunflake's `riglets/opencode.nix`
-(v2 is in neither nixpkgs nor the GitHub releases); bump both together.
 
 ## Status
 
-Written 2026-10-17.
+The launcher was verified on a real NixOS target (a Hyprland desktop), through a
+consumer's instantiation of `mkRicebuddy`:
 
-**Verified** on the authoring machine (Ubuntu 24.04 WSL, Nix 2.35.3 multi-user —
-note this is a merged-usr host, *not* NixOS):
+- The mount set isolates as intended: inside, the host's home holds only the
+  repository's path skeleton, the host's dotfiles are unreadable, `/etc/passwd` is
+  the synthetic two-line file, and the session bus and user systemd socket are
+  masked (`/run/user/1001/bus` reads as `/dev/null`).
+- `nix store info` reports the **daemon** with `Trusted: 0`, and a build through
+  it succeeds with `/nix/store` bound read-only. This is the load-bearing claim of
+  the design.
+- The host's credentials import on first launch (`Imported 1 credential`), the
+  sandbox's service port is pinned in `service.json`, and an agent turn runs end
+  to end.
+- `nix flake check` builds the launcher and passes the argv check (against the
+  stub agent).
 
-- The mount set isolates as intended: inside, `/home/oca` contains only the two
-  bind targets, `/etc/passwd` is the synthetic two-line file, and the session bus
-  is masked — `/run/user/1000/bus` reads as `/dev/null`.
-- `#agentEnv` builds (≈6 s, most of it already in the store), and inside the
-  sandbox `opencode` (v2.0.26), `git`, `nix`, `uv`/`uvx`, `rg`, `jq`,
-  `nixos-rebuild` and `curl` are all on PATH and run.
-- **`nix build` works with `/nix/store` bound read-only**, through the host
-  daemon: a probe derivation built, and `touch /nix/store/x` is refused. This is
-  the load-bearing claim of the design.
-- Against the real `sunflake` tree: `nix flake metadata` resolves every input,
-  `nix eval .#nixosConfigurations.server.config.system.build.toplevel.drvPath`
-  returns a drv path in ~9 s, and `nix fmt -- --ci` reports 0 files changed.
-
-**Not verified — the next step is on the target:**
-
-- Nothing has run on the NixOS laptop. In particular the `/usr/lib` + `/lib64`
-  block is a no-op there and `/bin/bash` resolves through the store; whether that
-  path behaves is expected, not tested.
-- The display binds were assembled but never *used*: no GUI tool was launched,
-  and no Hyprland session was involved (there is none on the authoring host).
-- The OpenCode TUI was never started (only `--version`), so `opencode auth login`,
-  the `mcp-nixos` connection, and whether masking the session bus breaks any
-  opencode feature are all untested.
-- `git push` failing without credentials is reasoned, not attempted.
-
-Run it on the target with `SANDBOX_DISPLAY=0` first if you want to separate the
-mount question from the display question.
+**Not verified:** a GUI tool inside the sandbox (the display binds are in place
+but no client has been exercised), the OpenCode TUI interactively, and whether a
+consumer's MCP server actually connects. The launcher's terminal handling covers
+the `TERM=dumb` case (`TERM` unset arrives from bash as `dumb`, which a TUI
+cannot paint) and the check pins it.
