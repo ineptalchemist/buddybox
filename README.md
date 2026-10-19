@@ -162,7 +162,14 @@ the clipboard.
    the pty, which is the host terminal's, not the sandbox's. The launcher stays
    in the terminal's foreground process group, traps the signal, and forwards
    it to the sandbox init's process group. Without this, a full-screen program
-   never reflows — it keeps painting at the geometry it measured at launch.
+   never reflows: it keeps painting at the geometry it measured at launch.
+
+   Relaying it means running the sandbox in the background rather than
+   exec'ing it, and that costs the sandbox its stdin: POSIX assigns `/dev/null`
+   to an asynchronous list's stdin when job control is disabled, and a
+   non-interactive shell always has it disabled. The launcher dups the real
+   stdin aside before the `&` and hands it back explicitly. Dropping that is a
+   one-character edit that leaves a TUI painting to a terminal it cannot read.
 
 NixOS-only by choice: the merged-usr compatibility binds (`/usr/bin`, `/lib64`)
 and the `/usr/share` bind are gone. They are no-ops on NixOS, and the target is a
@@ -199,6 +206,12 @@ consumer's instantiation of `mkRicebuddy`:
   rather than by watching a frame.
 - `nix flake check` builds the launcher and passes the argv check (against the
   stub agent), including the relay pin.
+- The sandbox's stdin survives being backgrounded for the relay: inside, `0`, `1`
+  and `2` are all the terminal's pty, rather than `0` being the `/dev/null` that
+  POSIX assigns to an asynchronous list. Measured on the launcher before and
+  after the fix, and with a tty, a file and a pipe as the launcher's own stdin.
+  The original relay verification missed this: its stand-in command busy-waited
+  and read nothing, so a severed stdin could not show up in it.
 
 **Not verified:** a GUI tool inside the sandbox (the display binds are in place
 but no client has been exercised), the OpenCode TUI's own rendering across a

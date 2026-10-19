@@ -23,7 +23,7 @@
 # is to work on a desktop configuration. What it stops is an agent reading
 # ~/.ssh or the keyring, and an accidental `rm -rf` outside the repo.
 #
-# Five choices are load-bearing, and each was verified on a NixOS target rather
+# Six choices are load-bearing, and each was verified on a NixOS target rather
 # than assumed:
 #
 #   * `--dev-bind-try /dev/pts`, not `--ro-bind-try`: bubblewrap creates file
@@ -52,6 +52,14 @@
 #     the sandbox init's process group, the init being the bwrap monitor's
 #     child. Without this, every full-screen program inside keeps painting at
 #     the geometry it measured at launch.
+#   * The sandbox still gets the real stdin, which running it in the background
+#     to relay that signal nearly cost. POSIX assigns /dev/null to an
+#     asynchronous list stdin when job control is disabled, and a
+#     non-interactive shell always has it disabled -- so `&` alone leaves a TUI
+#     painting to a terminal it can never read, with /dev/tty unavailable as a
+#     fallback because --new-session already cost it the controlling terminal.
+#     Measured: `0 -> /dev/null` inside, against `1 -> /dev/pts/1`. The launcher
+#     dups the real stdin aside before the `&` and restores it explicitly.
 #
 # The one write outside the repo is the sandbox's own state, under
 # `stateDir`: its `$HOME` is `home/` inside it, and that is where the agent's
@@ -438,7 +446,25 @@ let
       # is applied to the master, which knows nothing about sessions) while
       # anything full-screen inside keeps painting at the geometry it measured
       # at launch. This script does get the signal, so it relays it.
-      "''${ARGS[@]}" /bin/bash -c "$USER_CMD" &
+      #
+      # Running it in the background costs the sandbox its stdin. POSIX: "If
+      # job control is disabled, the standard input for an asynchronous list,
+      # before any explicit redirections, shall be considered to be assigned to
+      # /dev/null." Job control is always disabled here -- this is a
+      # non-interactive shell -- so `&` alone would hand the agent /dev/null
+      # while stdout and stderr stayed on the terminal, and a TUI would paint
+      # and then never receive a keystroke or a mouse event. There is no
+      # fallback for it either: --new-session already leaves the sandbox with no
+      # controlling terminal, so /dev/tty reads ENXIO inside.
+      #
+      # Save the real stdin on a high fd *before* the `&`, and hand it back with
+      # an explicit redirection, which is the half of that rule the caller is
+      # allowed to override. Duplicating rather than reopening is what makes
+      # this exact: `ricebuddy` is not always launched from a terminal, and
+      # `0</dev/tty` would fail there. `3<&-` keeps the spare fd out of the
+      # sandbox.
+      exec 3<&0
+      "''${ARGS[@]}" /bin/bash -c "$USER_CMD" 0<&3 3<&- &
       SANDBOX_PID=$!
 
       # The group to signal is the sandbox init's pid, not $SANDBOX_PID:
