@@ -30,6 +30,11 @@ The intended loop:
 2. The **human** runs the one privileged command:
    `sudo nixos-rebuild switch --flake .#<host>`.
 
+For behaviour a build cannot observe — a gesture, a key sequence, an
+interaction — grow the check instead: the sandbox cannot see the screen, so a
+flake check in the consumer's repository, driving the logic against a stub, is
+what validates such a change before the human switches.
+
 Every privileged action is the human's, and the sandbox enforces it rather than
 trusting the agent to remember: there is no `sudo`; the sandbox user is not a
 trusted Nix user; and bwrap's mounts are `nosuid` inside a user namespace, so a
