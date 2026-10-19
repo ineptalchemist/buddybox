@@ -57,8 +57,9 @@ inputs.ricebuddy.lib.mkRicebuddy {
 }
 ```
 
-Add the check and the argv invariants (pty bind, read-only store, both
-session-socket masks, service port, `TERM` fallback) are pinned for you:
+Add the check, and the argv invariants (pty bind, read-only store, both
+session-socket masks, service port, `TERM` fallback) plus the resize relay —
+the one fix the argv cannot show — are pinned for you:
 
 ```nix
 checks.ricebuddy = inputs.ricebuddy.lib.mkRicebuddyCheck {
@@ -155,6 +156,13 @@ the clipboard.
 3. **The session bus and user systemd socket are masked** (see above).
 4. **A synthetic passwd/group is minimal** — the host's other accounts are not
    named to the agent.
+5. **The launcher relays `SIGWINCH` into the sandbox.** `--new-session` gives
+   the sandbox its own session and no controlling terminal, so a window resize
+   never signals anything inside it: the kernel signals the session that owns
+   the pty, which is the host terminal's, not the sandbox's. The launcher stays
+   in the terminal's foreground process group, traps the signal, and forwards
+   it to the sandbox init's process group. Without this, a full-screen program
+   never reflows — it keeps painting at the geometry it measured at launch.
 
 NixOS-only by choice: the merged-usr compatibility binds (`/usr/bin`, `/lib64`)
 and the `/usr/share` bind are gone. They are no-ops on NixOS, and the target is a
@@ -165,7 +173,8 @@ NixOS configuration; `/etc/fonts` is still bound.
 ```
 flake.nix                    inputs, and the outputs: lib, checks
 lib/mkRicebuddy.nix          the launcher builder — the bwrap argv
-lib/mkRicebuddyCheck.nix     pins the load-bearing parts of that argv
+lib/mkRicebuddyCheck.nix     pins the load-bearing parts of that argv, and the
+                             resize relay the argv cannot show
 ```
 
 ## Status
@@ -183,11 +192,17 @@ consumer's instantiation of `mkRicebuddy`:
 - The host's credentials import on first launch (`Imported 1 credential`), the
   sandbox's service port is pinned in `service.json`, and an agent turn runs end
   to end.
+- A resize reaches the sandbox: with a `WINCH` trap in a sandbox shell, each
+  resize delivered to the launcher prints one line, and the launcher still
+  returns the sandbox's exit status — `0` after a resize, and a real non-zero
+  code unchanged. This is the relay below the TUI, exercised deterministically
+  rather than by watching a frame.
 - `nix flake check` builds the launcher and passes the argv check (against the
-  stub agent).
+  stub agent), including the relay pin.
 
 **Not verified:** a GUI tool inside the sandbox (the display binds are in place
-but no client has been exercised), the OpenCode TUI interactively, and whether a
-consumer's MCP server actually connects. The launcher's terminal handling covers
+but no client has been exercised), the OpenCode TUI's own rendering across a
+resize (the relay it depends on is, above), and whether a consumer's MCP server
+actually connects. The launcher's terminal handling covers
 the `TERM=dumb` case (`TERM` unset arrives from bash as `dumb`, which a TUI
 cannot paint) and the check pins it.

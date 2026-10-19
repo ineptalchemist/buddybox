@@ -1,9 +1,11 @@
-# mkRicebuddyCheck.nix -- pin the launcher's load-bearing argv.
+# mkRicebuddyCheck.nix -- pin the launcher's load-bearing argv and the resize relay.
 #
 # `--print` touches nothing under $HOME (that branch is ahead of every write),
 # so this runs in a build sandbox. It pins the pieces a future edit could quietly
 # break: the pty bind, the read-only store, the two session-socket masks, the
-# agent the sandbox gets, the service port, and the TERM fallback.
+# agent the sandbox gets, the service port, the TERM fallback -- and the SIGWINCH
+# relay, which the argv cannot show, because `--print` exits before the run
+# stanza that installs it.
 { lib }:
 {
   pkgs,
@@ -34,6 +36,15 @@ pkgs.runCommand "${name}-launcher-check" { } ''
   grep -q -- '${agentPath}/bin' argv
   grep -q -- "--setenv SANDBOX_SERVICE_PORT ${toString port}" argv
   grep -q -- '--setenv TERM xterm-256color' argv
+
+  # SIGWINCH relay. --new-session leaves the sandbox with no controlling
+  # terminal, so it never learns about a resize on its own and every full-screen
+  # program inside keeps painting at its launch geometry. This is the one fix
+  # the argv cannot show -- `--print` exits before the run stanza -- so pin the
+  # launcher text itself, including that the signal goes to the sandbox init's
+  # group rather than to bwrap's monitor pid, which is a different process.
+  grep -q -- 'trap relay_winch WINCH' ${lib.getExe launcher}
+  grep -q -- 'kill -WINCH "-$first"' ${lib.getExe launcher}
 
   # The synthetic passwd/group are mktemp names, so their suffixes differ every
   # build. Fold them, so the output is reproducible and `nix build --rebuild`

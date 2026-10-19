@@ -23,7 +23,7 @@
 # is to work on a desktop configuration. What it stops is an agent reading
 # ~/.ssh or the keyring, and an accidental `rm -rf` outside the repo.
 #
-# Four choices are load-bearing, and each was verified on a NixOS target rather
+# Five choices are load-bearing, and each was verified on a NixOS target rather
 # than assumed:
 #
 #   * `--dev-bind-try /dev/pts`, not `--ro-bind-try`: bubblewrap creates file
@@ -43,6 +43,15 @@
 #     port -- so every command that touches the service would otherwise die with
 #     "port already in use". The init script pins a port of its own, once, in
 #     the sandbox home.
+#   * A window resize reaches the sandbox because the launcher relays SIGWINCH.
+#     `--new-session` makes bubblewrap call setsid() in the process it clone()s
+#     as the sandbox init -- not in bwrap's own process -- so the sandbox owns
+#     no controlling terminal and the kernel never signals it: the pty belongs
+#     to the host terminal's session, and only the launcher (which stays in its
+#     foreground process group) is told. The launcher forwards the signal to
+#     the sandbox init's process group, the init being the bwrap monitor's
+#     child. Without this, every full-screen program inside keeps painting at
+#     the geometry it measured at launch.
 #
 # The one write outside the repo is the sandbox's own state, under
 # `stateDir`: its `$HOME` is `home/` inside it, and that is where the agent's
@@ -249,8 +258,18 @@ let
       HOST_GID=$(id -g)
       SANDBOX_PASSWD=$(mktemp "''${TMPDIR:-/tmp}/${name}-passwd-XXXXXX")
       SANDBOX_GROUP=$(mktemp "''${TMPDIR:-/tmp}/${name}-group-XXXXXX")
+      # `cleanup` and `relay_winch` below are reached only through traps, and
+      # the run stanza ends in a top-level `exit`: shellcheck reads that as
+      # "never invoked" (SC2329, a false positive there), so disable it on both.
+      # shellcheck disable=SC2329
       cleanup() { rm -f "$SANDBOX_PASSWD" "$SANDBOX_GROUP"; }
-      trap cleanup EXIT INT TERM
+      trap cleanup EXIT
+      # INT and TERM used to land on bwrap itself, which the launcher exec'd.
+      # Now that the launcher outlives it, they have to end the script: the
+      # EXIT trap runs, and --die-with-parent takes the sandbox down. 128+N is
+      # the shell's convention for dying of a signal.
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
       {
         echo "root:x:0:0:root:/root:/bin/sh"
         echo "sandboxuser:x:$HOST_UID:$HOST_GID:sandbox user:$SANDBOX_HOME:/bin/bash"
@@ -406,7 +425,57 @@ let
         echo "${name}: sandbox init failed -- continuing, but the agent in there may misbehave" >&2
       fi
 
-      exec "''${ARGS[@]}" /bin/bash -c "$USER_CMD"
+      # The sandbox runs in the background rather than exec'd, so this script
+      # outlives it and can relay SIGWINCH.
+      #
+      # `--new-session` makes bubblewrap call setsid() in the process it
+      # clone()s as the sandbox's init -- not in the bwrap process, and not in
+      # the monitor that stays behind. That init becomes the sandbox's session
+      # and process-group leader, and the agent, which bwrap forks afterwards,
+      # shares its group. The kernel signals only the foreground process group
+      # of the session that owns the pty on a resize -- this script's session,
+      # never the sandbox's -- so the pty's dimensions still change (TIOCSWINSZ
+      # is applied to the master, which knows nothing about sessions) while
+      # anything full-screen inside keeps painting at the geometry it measured
+      # at launch. This script does get the signal, so it relays it.
+      "''${ARGS[@]}" /bin/bash -c "$USER_CMD" &
+      SANDBOX_PID=$!
+
+      # The group to signal is the sandbox init's pid, not $SANDBOX_PID:
+      # $SANDBOX_PID is bwrap's monitor, which stays in this script's group.
+      # The init is the monitor's only child and is a group leader after
+      # setsid(), so its pid doubles as the pgid. Look it up when the signal
+      # arrives: it does not exist yet when bwrap is started.
+      #
+      # The same shellcheck false positive as above: the trap is the only call.
+      # shellcheck disable=SC2329
+      relay_winch() {
+        local children first rest
+        children=$(cat "/proc/$SANDBOX_PID/task/$SANDBOX_PID/children" 2>/dev/null) || return 0
+        # The file lists the monitor's children space-separated, with a
+        # trailing space, which `read` folds away. Exactly one child is the
+        # sandbox init; anything else means bwrap's shape changed, and guessing
+        # would signal the wrong group.
+        read -r first rest <<< "$children" || return 0
+        if [ -z "$first" ] || [ -n "$rest" ]; then
+          return 0
+        fi
+        kill -WINCH "-$first" 2>/dev/null || true
+      }
+      trap relay_winch WINCH
+
+      # A trapped signal cuts `wait` short with 128+N, so it has to be
+      # reissued until the sandbox is really gone. errexit is on, hence
+      # `|| status=$?`; status is reset before every wait so that a clean exit
+      # after a resize still exits 0. The `kill -0` comes after the wait: on a
+      # real exit bash has already reaped, so the pid is gone and we stop; if
+      # the trap cut the wait short, bash has not reaped and we reissue.
+      while :; do
+        status=0
+        wait "$SANDBOX_PID" || status=$?
+        kill -0 "$SANDBOX_PID" 2>/dev/null || break
+      done
+      exit "$status"
     '';
   };
 in
