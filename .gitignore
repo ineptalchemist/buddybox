@@ -1,3 +1,11 @@
+# Agent runtime state — never commit. opencode stores auth under .local/share.
+sandbox-home/.local/
+sandbox-home/.cache/
+sandbox-home/.config/opencode/log/
+sandbox-home/.config/opencode/*.log
+sandbox-home/.config/git/
+sandbox-home/.bash_history
+
 # nix
 result
 result-*
