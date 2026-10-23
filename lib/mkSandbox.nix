@@ -1,6 +1,6 @@
-# mkRicebuddy.nix -- build the `ricebuddy` launcher.
+# mkSandbox.nix -- build the `buddybox` launcher.
 #
-# `ricebuddy` starts an OpenCode agent inside a bubblewrap sandbox that binds one
+# `buddybox` starts an OpenCode agent inside a bubblewrap sandbox that binds one
 # repository read-write and almost nothing else. Everything the launcher needs is
 # baked in as store paths, so a launch evaluates nothing and builds nothing.
 #
@@ -74,7 +74,7 @@
 { lib }:
 {
   pkgs,
-  name ? "ricebuddy",
+  name ? "buddybox",
   agent,
   agentCommand ? "opencode",
   extraPathEntries ? [ ],
@@ -82,11 +82,11 @@
   seedHome ? null,
   servicePort ? 50973,
   gitIdentity ? {
-    name = "ricebuddy agent";
-    email = "agent@ricebuddy.invalid";
+    name = "buddybox agent";
+    email = "agent@buddybox.invalid";
   },
   defaultRepo ? null,
-  stateDir ? "\${HOME}/.local/state/ricebuddy",
+  stateDir ? "\${HOME}/.local/state/buddybox",
   # Extra host paths to bind into the sandbox (build-time). Each entry is
   # `{ src; dest ? src; mode ? "rw"; }`; `mode` is "rw" or "ro".
   extraBinds ? [ ],
@@ -128,7 +128,7 @@ let
         else if mode == "rw" then
           "--bind"
         else
-          throw "mkRicebuddy: extraBinds mode must be \"ro\" or \"rw\"";
+          throw "mkSandbox: extraBinds mode must be \"ro\" or \"rw\"";
     in
     "ARGS+=( ${flag} ${lib.escapeShellArg bind.src} ${lib.escapeShellArg (bind.dest or bind.src)} )\n"
   ) extraBinds;
@@ -159,7 +159,7 @@ let
     runtimeInputs = [ ]; # everything it calls is on the sandbox PATH already
     text = ''
       # 1. Pin the agent's managed service to a port of its own -- see the
-      #    comment at the top of lib/mkRicebuddy.nix.
+      #    comment at the top of lib/mkSandbox.nix.
       if [ ! -e "$HOME/.config/opencode/service.json" ]; then
         mkdir -p "$HOME/.config/opencode"
         ${agentCommand} service set port "$SANDBOX_SERVICE_PORT" >/dev/null
@@ -269,7 +269,7 @@ let
       esac
 
       # The command for the sandbox, as a string (not an argv), so
-      # `ricebuddy "nix flake check"` works. Default: the agent.
+      # `buddybox "nix flake check"` works. Default: the agent.
       if [ "$#" -gt 0 ]; then USER_CMD="$*"; else USER_CMD=${agentCommand}; fi
 
       if [ -z "''${HOME:-}" ]; then
@@ -373,11 +373,11 @@ let
         --setenv TERM "$SANDBOX_TERM"
         --setenv SSL_CERT_FILE /etc/ssl/certs/ca-certificates.crt
         --setenv CURL_CA_BUNDLE /etc/ssl/certs/ca-certificates.crt
-        # The sandbox's own Nix config -- see the comment in lib/mkRicebuddy.nix.
+        # The sandbox's own Nix config -- see the comment in lib/mkSandbox.nix.
         --setenv NIX_CONFIG ${lib.escapeShellArg nixConfig}
         --setenv SANDBOX_SERVICE_PORT "$SERVICE_PORT"
         # The agent's entrypoint may re-export the identity it was built with;
-        # these are the fallback for `ricebuddy bash`, where it never runs.
+        # these are the fallback for `buddybox bash`, where it never runs.
         --setenv GIT_AUTHOR_NAME ${lib.escapeShellArg gitIdentity.name}
         --setenv GIT_AUTHOR_EMAIL ${lib.escapeShellArg gitIdentity.email}
         --setenv GIT_COMMITTER_NAME ${lib.escapeShellArg gitIdentity.name}
@@ -495,7 +495,7 @@ let
       # Save the real stdin on a high fd *before* the `&`, and hand it back with
       # an explicit redirection, which is the half of that rule the caller is
       # allowed to override. Duplicating rather than reopening is what makes
-      # this exact: `ricebuddy` is not always launched from a terminal, and
+      # this exact: `buddybox` is not always launched from a terminal, and
       # `0</dev/tty` would fail there. `3<&-` keeps the spare fd out of the
       # sandbox.
       exec 3<&0

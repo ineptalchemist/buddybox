@@ -1,4 +1,4 @@
-# mkRicebuddyCheck.nix -- pin the launcher's load-bearing argv, the resize
+# mkSandboxCheck.nix -- pin the launcher's load-bearing argv, the resize
 # relay, and the stdin the relay nearly cost.
 #
 # `--print` touches nothing under $HOME (that branch is ahead of every write),
@@ -12,7 +12,7 @@
   pkgs,
   launcher,
   agentPath,
-  name ? "ricebuddy",
+  name ? "buddybox",
   port ? 50973,
   extraBinds ? [ ],
   extraEnv ? { },

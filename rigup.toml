@@ -1,0 +1,11 @@
+# buddybox's own riglet: the generic containment notice every buddy rig extends.
+#
+# A consumer's rigup.toml lists it from this input:
+#
+#   [rigs.<buddy>.riglets]
+#   buddybox = [ "sandbox" ]
+#
+# There is no runnable agent in this repository; the rig exists so the riglet is
+# resolvable as an input.
+[rigs.buddybox-rig.riglets]
+self = [ "sandbox" ]

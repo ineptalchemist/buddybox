@@ -1,4 +1,4 @@
-# ricebuddy
+# buddybox
 
 A [bubblewrap](https://github.com/containers/bubblewrap) + Nix sandbox that scopes
 an OpenCode agent to one repository: the agent gets that tree read-write, and
@@ -9,10 +9,10 @@ compositor.
 Adapted from [grigio/sandbox-bwrap-nix](https://github.com/grigio/sandbox-bwrap-nix)
 (MIT), with changes that matter for a NixOS target (see *Differences* below).
 
-This repository is a **library**. It exports one builder, `lib.mkRicebuddy`, which
+This repository is a **library**. It exports one builder, `lib.mkSandbox`, which
 returns the launcher; the agent that launcher starts is whatever the caller
 supplies. A flake — a NixOS configuration, say — adds this repo as an input,
-calls the builder with its own agent, and gets a `ricebuddy` command with every
+calls the builder with its own agent, and gets a `buddybox` command with every
 store path baked in, so a launch evaluates nothing and builds nothing.
 
 ## What it is for
@@ -44,10 +44,10 @@ setuid binary would grant nothing even if one were reachable.
 
 ```nix
 # flake.nix
-inputs.ricebuddy.url = "github:ineptalchemist/ricebuddy";
+inputs.buddybox.url = "github:ineptalchemist/buddybox";
 
 # wherever you instantiate it — a flake-parts `perSystem`, say
-inputs.ricebuddy.lib.mkRicebuddy {
+inputs.buddybox.lib.mkSandbox {
   pkgs = <your nixpkgs>;
   agent = <derivation whose bin/ holds your agent entrypoint>;
   extraPathEntries = [ <store paths whose bin/ joins the sandbox PATH> ];
@@ -62,7 +62,7 @@ session-socket masks, service port, `TERM` fallback) plus the resize relay —
 the one fix the argv cannot show — are pinned for you:
 
 ```nix
-checks.ricebuddy = inputs.ricebuddy.lib.mkRicebuddyCheck {
+checks.buddybox = inputs.buddybox.lib.mkSandboxCheck {
   inherit pkgs;
   launcher = <the launcher above>;
   agentPath = <the agent derivation>;
@@ -80,12 +80,12 @@ checks.ricebuddy = inputs.ricebuddy.lib.mkRicebuddyCheck {
 | `hostAgent` | `agent` | the entrypoint on the *host*, used once to export its credentials |
 | `seedHome` | `null` | a directory copied into a fresh sandbox `$HOME` |
 | `servicePort` | `50973` | the sandbox's own OpenCode service port |
-| `gitIdentity` | `ricebuddy agent` | author/committer for the commits the agent makes |
+| `gitIdentity` | `buddybox agent` | author/committer for the commits the agent makes |
 | `defaultRepo` | the invocation directory | the repository exposed read-write |
-| `stateDir` | `~/.local/state/ricebuddy` | where the sandbox's state lives; its `$HOME` is `home/` inside |
+| `stateDir` | `~/.local/state/buddybox` | where the sandbox's state lives; its `$HOME` is `home/` inside |
 | `extraBinds` | `[]` | extra host paths bound in: `{ src; dest ? src; mode ? "rw"; }` (`mode` is `"rw"` or `"ro"`) |
 | `extraEnv` | `{}` | extra environment variables set inside the sandbox |
-| `name` | `"ricebuddy"` | the command name, and the prefix on the messages |
+| `name` | `"buddybox"` | the command name, and the prefix on the messages |
 
 ## Run-time knobs
 
@@ -181,15 +181,15 @@ NixOS configuration; `/etc/fonts` is still bound.
 
 ```
 flake.nix                    inputs, and the outputs: lib, checks
-lib/mkRicebuddy.nix          the launcher builder — the bwrap argv
-lib/mkRicebuddyCheck.nix     pins the load-bearing parts of that argv, and the
+lib/mkSandbox.nix          the launcher builder — the bwrap argv
+lib/mkSandboxCheck.nix     pins the load-bearing parts of that argv, and the
                              resize relay the argv cannot show
 ```
 
 ## Status
 
 The launcher was verified on a real NixOS target (a Hyprland desktop), through a
-consumer's instantiation of `mkRicebuddy`:
+consumer's instantiation of `mkSandbox`:
 
 - The mount set isolates as intended: inside, the host's home holds only the
   repository's path skeleton, the host's dotfiles are unreadable, `/etc/passwd` is
