@@ -180,10 +180,14 @@ NixOS configuration; `/etc/fonts` is still bound.
 ## Files
 
 ```
-flake.nix                    inputs, and the outputs: lib, checks
+flake.nix                    inputs, and the outputs: lib, riglets, checks
 lib/mkSandbox.nix          the launcher builder — the bwrap argv
 lib/mkSandboxCheck.nix     pins the load-bearing parts of that argv, and the
                              resize relay the argv cannot show
+rigup.toml                   the riglet exports (`sandbox`, `opencode`)
+riglets/sandbox.nix          the containment notice every buddy rig composes
+riglets/opencode.nix         the harness (OpenCode v2 entrypoint) it runs
+riglets/docs/                their SKILL.md files
 ```
 
 ## Status
