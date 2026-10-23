@@ -83,6 +83,8 @@ checks.ricebuddy = inputs.ricebuddy.lib.mkRicebuddyCheck {
 | `gitIdentity` | `ricebuddy agent` | author/committer for the commits the agent makes |
 | `defaultRepo` | the invocation directory | the repository exposed read-write |
 | `stateDir` | `~/.local/state/ricebuddy` | where the sandbox's state lives; its `$HOME` is `home/` inside |
+| `extraBinds` | `[]` | extra host paths bound in: `{ src; dest ? src; mode ? "rw"; }` (`mode` is `"rw"` or `"ro"`) |
+| `extraEnv` | `{}` | extra environment variables set inside the sandbox |
 | `name` | `"ricebuddy"` | the command name, and the prefix on the messages |
 
 ## Run-time knobs

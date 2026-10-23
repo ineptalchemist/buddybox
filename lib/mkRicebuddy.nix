@@ -14,6 +14,9 @@
 #   seedHome          a directory copied into a fresh sandbox $HOME (default:
 #                     none -- the caller's agent may bring its own config)
 #   gitIdentity       author/committer for the commits the agent makes
+#   extraBinds        extra host paths bound into the sandbox:
+#                     `{ src; dest ? src; mode ? "rw"; }` (mode "rw" | "ro")
+#   extraEnv          extra environment variables set in the sandbox
 #
 # The rest are run-time knobs (`SANDBOX_*` environment variables) with working
 # defaults; `--help` lists them.
@@ -84,6 +87,11 @@
   },
   defaultRepo ? null,
   stateDir ? "\${HOME}/.local/state/ricebuddy",
+  # Extra host paths to bind into the sandbox (build-time). Each entry is
+  # `{ src; dest ? src; mode ? "rw"; }`; `mode` is "rw" or "ro".
+  extraBinds ? [ ],
+  # Extra environment variables, set inside the sandbox.
+  extraEnv ? { },
 }:
 let
   # ---- values spliced into the script ---------------------------------------
@@ -106,6 +114,28 @@ let
     "accept-flake-config = false"
     "warn-dirty = false"
   ];
+
+  # Build-time binds and environment. The caller (a host or a rig) knows these
+  # paths; they are spliced into the argv before the run stanza, so `--print`
+  # shows exactly what the sandbox will see.
+  extraBindLines = lib.concatMapStrings (
+    bind:
+    let
+      mode = bind.mode or "rw";
+      flag =
+        if mode == "ro" then
+          "--ro-bind"
+        else if mode == "rw" then
+          "--bind"
+        else
+          throw "mkRicebuddy: extraBinds mode must be \"ro\" or \"rw\"";
+    in
+    "ARGS+=( ${flag} ${lib.escapeShellArg bind.src} ${lib.escapeShellArg (bind.dest or bind.src)} )\n"
+  ) extraBinds;
+
+  extraEnvLines = lib.concatMapStrings (
+    key: "ARGS+=( --setenv ${lib.escapeShellArg key} ${lib.escapeShellArg extraEnv.${key}} )\n"
+  ) (builtins.attrNames extraEnv);
 
   # Copied into a fresh sandbox $HOME, once, when the caller supplied one. The
   # copy is made writable: the source is a store path, and the agent needs to be
@@ -330,6 +360,11 @@ let
       if [ "$NO_BIND_REPO" != 1 ]; then
         ARGS+=( --bind "$REPO" "$REPO" )
       fi
+
+      # Caller-supplied binds and environment (build-time, so the paths are the
+      # host's responsibility, not the sandbox's).
+      ${extraBindLines}
+      ${extraEnvLines}
 
       ARGS+=(
         --setenv HOME "$SANDBOX_HOME"

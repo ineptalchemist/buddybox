@@ -14,6 +14,8 @@
   agentPath,
   name ? "ricebuddy",
   port ? 50973,
+  extraBinds ? [ ],
+  extraEnv ? { },
 }:
 pkgs.runCommand "${name}-launcher-check" { } ''
   # Every path the argv points at is fixed under /tmp -- not $TMPDIR, whose
@@ -37,6 +39,17 @@ pkgs.runCommand "${name}-launcher-check" { } ''
   grep -q -- '${agentPath}/bin' argv
   grep -q -- "--setenv SANDBOX_SERVICE_PORT ${toString port}" argv
   grep -q -- '--setenv TERM xterm-256color' argv
+
+  # Caller-supplied binds and env. Paths and values here are simple (no spaces),
+  # so `%q` in the printed argv leaves them literal.
+  ${lib.concatMapStrings (bind: ''
+    grep -q -- '${
+      if (bind.mode or "rw") == "ro" then "--ro-bind" else "--bind"
+    } ${bind.src} ${bind.dest or bind.src}' argv
+  '') extraBinds}
+  ${lib.concatMapStrings (key: ''
+    grep -q -- '--setenv ${key} ${extraEnv.${key}}' argv
+  '') (builtins.attrNames extraEnv)}
 
   # SIGWINCH relay. --new-session leaves the sandbox with no controlling
   # terminal, so it never learns about a resize on its own and every full-screen
