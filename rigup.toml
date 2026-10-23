@@ -8,6 +8,9 @@
 # There is no runnable agent in this repository; the rig exists so the riglet is
 # resolvable as an input.
 [rigs.buddybox-rig.riglets]
+rigup = [
+  "lsp-servers",
+]
 self = [
   "sandbox",
   "opencode",
