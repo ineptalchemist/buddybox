@@ -8,4 +8,7 @@
 # There is no runnable agent in this repository; the rig exists so the riglet is
 # resolvable as an input.
 [rigs.buddybox-rig.riglets]
-self = [ "sandbox" ]
+self = [
+  "sandbox",
+  "opencode",
+]
