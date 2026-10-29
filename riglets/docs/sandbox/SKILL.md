@@ -48,8 +48,9 @@ against hostile code.
 
 - The harness runs with this rig, so this notice is in your instructions rather
   than in a file you must remember to read.
-- Credentials were imported once from the host's `opencode auth export` and live
-  in this home. `opencode auth list` shows what is available.
+- Credentials are not copied in from the host. Log in inside the sandbox with
+  `opencode auth login`; it persists in this `$HOME`, and `opencode auth list`
+  shows what is logged in.
 - The managed background service is pinned to a port of its own here, so commands
   that use it work. If one ever complains that the port is in use, the escape
   hatch is a private server instead: `opencode --standalone` for the TUI, and

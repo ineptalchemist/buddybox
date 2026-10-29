@@ -51,7 +51,6 @@ inputs.buddybox.lib.mkSandbox {
   pkgs = <your nixpkgs>;
   agent = <derivation whose bin/ holds your agent entrypoint>;
   extraPathEntries = [ <store paths whose bin/ joins the sandbox PATH> ];
-  hostAgent = <the same agent, on the host — for the credential copy>;
   gitIdentity = { name = "..."; email = "..."; };
   defaultRepo = "\${HOME}/Projects/<repo>";
 }
@@ -77,7 +76,6 @@ checks.buddybox = inputs.buddybox.lib.mkSandboxCheck {
 | `agent` | — | the agent entrypoint: a derivation whose `bin/` holds `agentCommand` |
 | `agentCommand` | `"opencode"` | that entrypoint's name on the sandbox PATH |
 | `extraPathEntries` | `[]` | further store paths whose `bin/` joins the sandbox PATH |
-| `hostAgent` | `agent` | the entrypoint on the *host*, used once to export its credentials |
 | `seedHome` | `null` | a directory copied into a fresh sandbox `$HOME` |
 | `servicePort` | `50973` | the sandbox's own OpenCode service port |
 | `gitIdentity` | `buddybox agent` | author/committer for the commits the agent makes |
@@ -95,17 +93,16 @@ All optional `SANDBOX_*` variables; the launcher's `--help` lists them:
 | --- | --- | --- |
 | `SANDBOX_REPO` | `defaultRepo` | the repository exposed read-write |
 | `SANDBOX_STATE_DIR` | `stateDir` | where the sandbox's state lives |
-| `SANDBOX_REFRESH_STATE` | — | `1` = re-copy the host's OpenCode credentials |
 | `SANDBOX_SERVICE_PORT` | `servicePort` | the sandbox's own OpenCode service port |
 | `SANDBOX_DISPLAY` | `1` | pass Wayland / Hyprland IPC / GPU / X11 |
 | `SANDBOX_ALLOW_SESSION_SOCKETS` | `0` | `1` = do **not** mask the D-Bus session bus and user systemd socket |
 | `SANDBOX_STORE_RW` | `0` | `1` = bind `/nix/store` read-write (upstream behaviour) |
 | `SANDBOX_NO_BIND_REPO` | `0` | `1` = do not bind a repository at all |
 
-On first launch the host's OpenCode credentials are exported (`opencode auth
-export`) and imported into the sandbox (`opencode auth import`), so the sandbox
-does not need a second login. The copy is kept in the state dir; delete it, or
-set `SANDBOX_REFRESH_STATE=1`, to copy it again.
+Credentials are the sandbox's own: log in once inside it with
+`opencode auth login`, and they persist in the sandbox home under the state
+directory. Nothing is copied from the host — the launcher runs as the sandbox
+owner, which has no access to the human's `$HOME` or credentials.
 
 ## What it mounts
 
@@ -202,9 +199,8 @@ consumer's instantiation of `mkSandbox`:
 - `nix store info` reports the **daemon** with `Trusted: 0`, and a build through
   it succeeds with `/nix/store` bound read-only. This is the load-bearing claim of
   the design.
-- The host's credentials import on first launch (`Imported 1 credential`), the
-  sandbox's service port is pinned in `service.json`, and an agent turn runs end
-  to end.
+- The sandbox's service port is pinned in `service.json`, and an agent turn runs
+  end to end.
 - A resize reaches the sandbox: with a `WINCH` trap in a sandbox shell, each
   resize delivered to the launcher prints one line, and the launcher still
   returns the sandbox's exit status — `0` after a resize, and a real non-zero

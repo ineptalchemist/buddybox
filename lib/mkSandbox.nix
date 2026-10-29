@@ -9,8 +9,6 @@
 #   agent             the agent entrypoint: a derivation whose bin/ holds
 #                     `opencode` (or `agentCommand`)
 #   extraPathEntries  further store paths whose bin/ joins the sandbox PATH
-#   hostAgent         the agent entrypoint on the *host*, used once to export
-#                     the host's OpenCode credentials (defaults to `agent`)
 #   seedHome          a directory copied into a fresh sandbox $HOME (default:
 #                     none -- the caller's agent may bring its own config)
 #   gitIdentity       author/committer for the commits the agent makes
@@ -66,11 +64,10 @@
 #
 # The one write outside the repo is the sandbox's own state, under
 # `stateDir`: its `$HOME` is `home/` inside it, and that is where the agent's
-# state and its copy of the host's credentials live. On first launch the
-# launcher exports the host's credentials (`opencode auth export`) and the init
-# script imports them (`opencode auth import`), so the sandbox does not need a
-# second login; `SANDBOX_REFRESH_STATE=1` re-copies them when the host's are
-# renewed.
+# state lives. Credentials are the sandbox's own: log in inside it
+# (`opencode auth login`) and they persist there. Nothing is copied from the
+# host -- the launcher runs as the sandbox owner, which has no host `$HOME` to
+# export from.
 { lib }:
 {
   pkgs,
@@ -78,7 +75,6 @@
   agent,
   agentCommand ? "opencode",
   extraPathEntries ? [ ],
-  hostAgent ? agent,
   seedHome ? null,
   servicePort ? 50973,
   gitIdentity ? {
@@ -158,27 +154,14 @@ let
     name = "${name}-init";
     runtimeInputs = [ ]; # everything it calls is on the sandbox PATH already
     text = ''
-      # 1. Pin the agent's managed service to a port of its own -- see the
-      #    comment at the top of lib/mkSandbox.nix.
+      # Pin the agent's managed service to a port of its own -- see the
+      # comment at the top of lib/mkSandbox.nix.
       if [ ! -e "$HOME/.config/opencode/service.json" ]; then
         mkdir -p "$HOME/.config/opencode"
         ${agentCommand} service set port "$SANDBOX_SERVICE_PORT" >/dev/null
       fi
 
       ${seedStep}
-
-      # 2. Import the credentials the launcher exported from the host, once.
-      #    The export is left in place: `SANDBOX_REFRESH_STATE=1` rewrites it,
-      #    which makes it newer than the marker, which re-imports it.
-      credentials="$HOME/.opencode-credentials.json"
-      marker="$HOME/.credentials-imported"
-      if [ -f "$credentials" ] && { [ ! -e "$marker" ] || [ "$credentials" -nt "$marker" ]; }; then
-        if ${agentCommand} auth import < "$credentials"; then
-          touch "$marker"
-        else
-          echo "${name}: could not import credentials from the host" >&2
-        fi
-      fi
     '';
   };
 
@@ -203,7 +186,6 @@ let
       SANDBOX_STATE_DIR             where the sandbox's own state lives,
                                     including its home directory: `home/`
                                     inside it (default: ${stateDir})
-      SANDBOX_REFRESH_STATE=1       re-copy the host's OpenCode credentials
       SANDBOX_SERVICE_PORT          port for the sandbox's own OpenCode
                                     service (default: ${toString servicePort})
       SANDBOX_DISPLAY=0             no display passthrough
@@ -221,7 +203,7 @@ let
     name = name;
     runtimeInputs = [
       pkgs.bubblewrap
-      pkgs.coreutils # mktemp, id, mkdir, chmod, mv, wc, rm, cat -- host side only
+      pkgs.coreutils # mktemp, id, mkdir, rm, cat -- host side only
     ];
     text = ''
       # ---- configuration --------------------------------------------------
@@ -253,7 +235,6 @@ let
       BASH_PATH=${pkgs.bashInteractive}/bin/bash
       SH_PATH=${pkgs.bashInteractive}/bin/sh
       CA_BUNDLE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
-      HOST_AGENT=${hostAgent}/bin/${agentCommand}
       INIT_SCRIPT=${lib.getExe initScript}
 
       usage() {
@@ -438,26 +419,6 @@ let
       fi
 
       mkdir -p "$SANDBOX_HOME"
-
-      # ---- the host's credentials, copied once ----------------------------
-      CREDS_FILE=$SANDBOX_HOME/.opencode-credentials.json
-      if [ ! -f "$CREDS_FILE" ] || [ "''${SANDBOX_REFRESH_STATE:-0}" = 1 ]; then
-        echo "${name}: copying OpenCode credentials from the host ..." >&2
-        CREDS_TMP=$CREDS_FILE.tmp
-        if "$HOST_AGENT" auth export > "$CREDS_TMP" 2>/dev/null; then
-          if [ "$(wc -c < "$CREDS_TMP")" -lt 10 ]; then
-            echo "${name}: the host has no OpenCode credentials to copy." >&2
-            echo "  Log in there ('opencode auth login'), or log in inside the sandbox." >&2
-            rm -f "$CREDS_TMP"
-          else
-            chmod 600 "$CREDS_TMP"
-            mv -f "$CREDS_TMP" "$CREDS_FILE"
-          fi
-        else
-          rm -f "$CREDS_TMP"
-          echo "${name}: 'auth export' failed on the host; continuing without credentials" >&2
-        fi
-      fi
 
       # ---- run ------------------------------------------------------------
       # The init gets its own bwrap run so the agent's command line stays

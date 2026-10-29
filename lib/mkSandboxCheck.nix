@@ -51,6 +51,15 @@ pkgs.runCommand "${name}-launcher-check" { } ''
     grep -q -- '--setenv ${key} ${extraEnv.${key}}' argv
   '') (builtins.attrNames extraEnv)}
 
+  # The credential copy is gone for good: the launcher runs as the sandbox
+  # owner, which cannot read the human's OpenCode credentials, so the export
+  # only ever warned. Pin its absence -- including the old refresh knob -- so a
+  # future edit does not reintroduce a host-to-sandbox credential path.
+  if grep -qE 'auth export|opencode-credentials|SANDBOX_REFRESH_STATE' ${lib.getExe launcher}; then
+    echo "launcher still references the removed host credential copy" >&2
+    exit 1
+  fi
+
   # SIGWINCH relay. --new-session leaves the sandbox with no controlling
   # terminal, so it never learns about a resize on its own and every full-screen
   # program inside keeps painting at its launch geometry. This is the one fix
