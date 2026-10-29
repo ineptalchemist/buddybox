@@ -46,8 +46,8 @@ against hostile code.
 
 ## opencode, in here
 
-- The harness runs with this rig, so this notice is in your instructions rather
-  than in a file you must remember to read.
+- The harness runs with this rig: this notice is listed in the rig manifest, and
+  this doc is read on demand. Apply it for the rest of the session.
 - Credentials are not copied in from the host. Log in inside the sandbox with
   `opencode auth login`; it persists in this `$HOME`, and `opencode auth list`
   shows what is logged in.

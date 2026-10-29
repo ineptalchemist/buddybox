@@ -4,9 +4,10 @@
 # `--print` touches nothing under $HOME (that branch is ahead of every write),
 # so this runs in a build sandbox. It pins the pieces a future edit could quietly
 # break: the pty bind, the read-only store, the two session-socket masks, the
-# agent the sandbox gets, the service port, the TERM fallback -- and the SIGWINCH
-# relay and its stdin, which the argv cannot show, because `--print` exits before
-# the run stanza that installs them.
+# agent the sandbox gets, the service port, the TERM fallback, and that the
+# removed host credential copy stays gone -- and the SIGWINCH relay and its
+# stdin, which the argv cannot show, because `--print` exits before the run
+# stanza that installs them.
 { lib }:
 {
   pkgs,

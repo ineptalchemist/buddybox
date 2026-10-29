@@ -66,8 +66,7 @@
 # `stateDir`: its `$HOME` is `home/` inside it, and that is where the agent's
 # state lives. Credentials are the sandbox's own: log in inside it
 # (`opencode auth login`) and they persist there. Nothing is copied from the
-# host -- the launcher runs as the sandbox owner, which has no host `$HOME` to
-# export from.
+# host, and the launcher never touches credentials.
 { lib }:
 {
   pkgs,

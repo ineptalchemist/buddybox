@@ -57,8 +57,9 @@ inputs.buddybox.lib.mkSandbox {
 ```
 
 Add the check, and the argv invariants (pty bind, read-only store, both
-session-socket masks, service port, `TERM` fallback) plus the resize relay —
-the one fix the argv cannot show — are pinned for you:
+session-socket masks, service port, `TERM` fallback), the absence of the
+removed host credential copy, and the resize relay — the one fix the argv
+cannot show — are pinned for you:
 
 ```nix
 checks.buddybox = inputs.buddybox.lib.mkSandboxCheck {
@@ -101,8 +102,8 @@ All optional `SANDBOX_*` variables; the launcher's `--help` lists them:
 
 Credentials are the sandbox's own: log in once inside it with
 `opencode auth login`, and they persist in the sandbox home under the state
-directory. Nothing is copied from the host — the launcher runs as the sandbox
-owner, which has no access to the human's `$HOME` or credentials.
+directory. Nothing is copied from the host, and the launcher never touches
+credentials.
 
 ## What it mounts
 

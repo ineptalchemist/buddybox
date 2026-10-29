@@ -16,7 +16,7 @@ self:
       # Revisit if rigup keeps metadata while inlining an eager doc.
       disclosure = lib.mkDefault "lazy";
       status = "experimental"; # verified against the launcher once; not battle-tested
-      version = "0.1.0";
+      version = "0.2.0";
       keywords = [
         "sandbox"
         "bubblewrap"
