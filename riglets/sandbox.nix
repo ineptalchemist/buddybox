@@ -9,10 +9,12 @@ self:
     meta = {
       description = "You are inside a buddybox bubblewrap sandbox: no sudo, no push, no keyring, and the host's home is not visible";
       intent = "playbook";
-      # Eager on purpose, and the doc is kept short to pay for it: an agent that
-      # has to consult a manifest before learning it cannot use `sudo` will try
-      # `sudo` first. Override from rigup.toml with `meta.disclosure = "lazy"`.
-      disclosure = lib.mkDefault "eager";
+      # Lazy rather than eager: rigup's genManifest drops description, keywords
+      # and whenToUse for an eager riglet, which leaves a cold agent without the
+      # metadata that says what this is for. Lazy keeps them; the no-sudo rule
+      # is already in the description above, and the doc is read on demand.
+      # Revisit if rigup keeps metadata while inlining an eager doc.
+      disclosure = lib.mkDefault "lazy";
       status = "experimental"; # verified against the launcher once; not battle-tested
       version = "0.1.0";
       keywords = [
