@@ -25,7 +25,8 @@ End a change at the point where the human's privileged command finishes it.
 - **`$HOME`**, the sandbox's own directory, which persists across launches. It
   is not the host's home, and there is no copy of it here.
 - **The compositor**, if the host enabled display passthrough: the Wayland and
-  Hyprland sockets are bound, so `hyprctl` works against the running session.
+  Hyprland sockets may be bound. No compositor CLI is supplied, though —
+  `hyprctl` is not on the sandbox PATH unless a riglet adds it.
 
 ## What is not
 
