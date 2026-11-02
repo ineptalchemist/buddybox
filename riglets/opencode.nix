@@ -3,7 +3,7 @@
 # Two halves. First the binary: v2 is in neither nixpkgs (which is on the v1
 # line) nor this repo's GitHub releases (also v1) — it ships from the vendor CDN,
 # the same asset the Homebrew tap uses. Version and hash are pinned here and were
-# verified by downloading; 2.0.30 is the newest published, so bumping is a
+# verified by downloading; 2.2.5 is the newest published, so bumping is a
 # two-line change. The prebuilt binary is Bun-compiled and its interpreter is
 # /lib64/ld-linux-x86-64.so.2, which NixOS does not have — hence autoPatchelfHook.
 #
@@ -24,7 +24,7 @@ self:
   ...
 }:
 let
-  opencodeVersion = "2.0.26";
+  opencodeVersion = "2.2.5";
 
   opencode = pkgs.stdenv.mkDerivation {
     pname = "opencode";
@@ -32,7 +32,7 @@ let
 
     src = pkgs.fetchurl {
       url = "https://opencode.ai/files/bin/${opencodeVersion}/opencode-linux-x64-baseline.tar.gz";
-      hash = "sha256-DmgpRv6lCSmfFRXftiYapc+NHS5czcgzRwUjrLciIQY=";
+      hash = "sha256-CfRDAsEP0DaRL1nIH9Gu9d9F3Qb2SRl/nfybvip5YU4=";
     };
 
     sourceRoot = ".";
